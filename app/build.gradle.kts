@@ -100,6 +100,18 @@ android {
     signingConfigs {
         getByName("debug") {
         }
+        // 固定发布签名：仅当 CI 提供 keystore 时创建，避免本地构建因缺少密钥失败。
+        // 用 environmentVariable 而非 System.getenv，保证 Gradle 能追踪配置缓存输入。
+        val releaseKeystoreFile = providers.environmentVariable("SESAME_KEYSTORE_FILE").orNull?.takeIf { it.isNotBlank() }
+        if (releaseKeystoreFile != null) {
+            create("release") {
+                storeFile = file(releaseKeystoreFile)
+                storeType = providers.environmentVariable("SESAME_KEYSTORE_TYPE").orElse("PKCS12").get()
+                storePassword = providers.environmentVariable("SESAME_KEYSTORE_PASSWORD").get()
+                keyAlias = providers.environmentVariable("SESAME_KEY_ALIAS").get()
+                keyPassword = providers.environmentVariable("SESAME_KEY_PASSWORD").get()
+            }
+        }
     }
 
     buildTypes {
@@ -116,7 +128,8 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            signingConfig = signingConfigs.getByName("debug")
+            // 有固定 keystore 时用它签名；本地无密钥时回退 debug 签名以便调试。
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
     }
 

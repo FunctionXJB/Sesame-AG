@@ -86,6 +86,31 @@ jobs:
           sdkmanager --version
           ./gradlew --version
 
+      - name: Decode Signing Keystore
+        shell: bash
+        env:
+          ANDROID_SIGNING_KEY_B64: ${{ secrets.ANDROID_SIGNING_KEY }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${ANDROID_SIGNING_KEY_B64}" ]]; then
+            echo "::warning::ANDROID_SIGNING_KEY 未配置，本次将使用 debug 签名（每次构建签名都不同）"
+            exit 0
+          fi
+          keystore="${RUNNER_TEMP}/sesame-release.p12"
+          printf '%s' "${ANDROID_SIGNING_KEY_B64}" | base64 -d > "${keystore}"
+          [[ -s "${keystore}" ]] || { echo "keystore 解码失败" >&2; exit 1; }
+          {
+            echo "SESAME_KEYSTORE_FILE=${keystore}"
+            echo "SESAME_KEYSTORE_TYPE=PKCS12"
+            echo "SESAME_KEY_ALIAS=${ANDROID_KEY_ALIAS}"
+            echo "SESAME_KEYSTORE_PASSWORD=${ANDROID_KEYSTORE_PASSWORD}"
+            echo "SESAME_KEY_PASSWORD=${ANDROID_KEY_PASSWORD}"
+          } >> "$GITHUB_ENV"
+          echo "已解码固定签名 keystore ($(stat -c%s "${keystore}") bytes, alias=${ANDROID_KEY_ALIAS})"
+
       - name: Build Release APKs
         shell: bash
         env:
@@ -116,20 +141,8 @@ jobs:
             echo "Staged: $(basename "$apk")"
           done
 
-      - name: Sign APKs
-        id: sign_apks
-        uses: ilharp/sign-android-release@v2
-        with:
-          releaseDir: ${{ env.STAGING_DIR }}
-          signingKey: ${{ secrets.ANDROID_SIGNING_KEY }}
-          keyAlias: ${{ secrets.ANDROID_KEY_ALIAS }}
-          keyStorePassword: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          keyPassword: ${{ secrets.ANDROID_KEY_PASSWORD }}
-          buildToolsVersion: ${{ env.ANDROID_BUILD_TOOLS }}
-        continue-on-error: true
-
       - name: Verify Official APK Signatures
-        if: steps.sign_apks.outcome == 'success' && vars.OFFICIAL_SIGNING_CERT_SHA256 != ''
+        if: vars.OFFICIAL_SIGNING_CERT_SHA256 != ''
         shell: bash
         run: |
           set -euo pipefail
@@ -155,7 +168,7 @@ jobs:
             echo "✓ $(basename "${apk}") signature verified"
           done
 
-      - name: Upload Signed APK Artifacts
+      - name: Upload APK Artifacts
         uses: actions/upload-artifact@v7
         with:
           name: Sesame-AG-${{ github.ref_name }}
