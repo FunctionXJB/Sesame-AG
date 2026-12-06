@@ -32,6 +32,8 @@ import io.github.aoguai.sesameag.hook.XposedEnv.processName
 import io.github.aoguai.sesameag.hook.internal.AlipayMiniMarkHelper
 import io.github.aoguai.sesameag.hook.internal.AuthCodeHelper
 import io.github.aoguai.sesameag.hook.internal.LocationHelper
+import io.github.aoguai.sesameag.hook.internal.OfficialRequestObserver
+import io.github.aoguai.sesameag.task.antSports.ThreeHours
 import io.github.aoguai.sesameag.hook.internal.SecurityBodyHelper
 import io.github.aoguai.sesameag.hook.keepalive.PersistentLaunchPolicy
 import io.github.aoguai.sesameag.hook.keepalive.PersistentReconcileMode
@@ -48,9 +50,6 @@ import io.github.aoguai.sesameag.hook.rpc.bridge.AriverRpcBridge
 import io.github.aoguai.sesameag.hook.rpc.bridge.RpcBridge
 import io.github.aoguai.sesameag.hook.rpc.capture.RpcTrafficCapture
 import io.github.aoguai.sesameag.hook.rpc.intervallimit.RpcIntervalLimit.clearIntervalLimit
-import io.github.aoguai.sesameag.hook.rpc.RiskControlGuard
-import io.github.aoguai.sesameag.hook.rpc.RiskVerifyPageWatcher
-import io.github.aoguai.sesameag.hook.rpc.RiskTier
 import io.github.aoguai.sesameag.hook.server.ModuleHttpServerManager.startIfNeeded
 import io.github.aoguai.sesameag.model.BaseModel
 import io.github.aoguai.sesameag.model.BaseModel.Companion.batteryPerm
@@ -246,6 +245,7 @@ class ApplicationHook {
                     XposedEnv.runtimeIdentity = RuntimeIdentityGuard.trustedIdentity()
                     Log.init(context)
                     val activeLoader = classLoader ?: return@execute
+                    OfficialRequestObserver.install(activeLoader, context)
                     val installed = RpcTrafficCapture.installForCaptureOnlyProcess(activeLoader, context)
                     Log.runtime(
                         TAG,
@@ -292,6 +292,7 @@ class ApplicationHook {
                         ensureScheduler()
                         application?.let { PageStructureSnapshotter.install(it) }
                         RpcTrafficCapture.install(classLoader!!, context)
+                        OfficialRequestObserver.install(classLoader!!, context, ThreeHours::onSessionChanged)
 
                         SecurityBodyHelper.init(classLoader!!)
                         AlipayMiniMarkHelper.init(classLoader!!)
@@ -1419,11 +1420,6 @@ class ApplicationHook {
 
                 rpcBridge = AriverRpcBridge().also { it.load() }
 
-                // ============ 风控分级 + H5 验证页嗅探 ============
-                RiskVerifyPageWatcher.install(activeClassLoader)
-                record(TAG, "RiskVerifyPageWatcher installed")
-                // ============ / 风控分级 + H5 验证页嗅探 ============
-
                 start(userId)
                 checkBatteryPermission()
 
@@ -1494,10 +1490,10 @@ class ApplicationHook {
             batteryPermissionChecked = true
             val context = appContext ?: return
             if (!checkBatteryPermissions(context, General.MODULE_PACKAGE_NAME)) {
-                record(TAG, "模块缺少忽略电池优化权限，请在模块界面内完成授权；自动链路不会主动申请")
+                record(TAG, "模块缺少忽略电池优化权限，请在模块首页授权")
             }
             if (!checkBatteryPermissions(context, General.PACKAGE_NAME)) {
-                record(TAG, "目标应用缺少忽略电池优化权限，请在系统设置中手动检查；自动链路不会主动申请")
+                record(TAG, "目标应用缺少忽略电池优化权限，请在系统设置中授权")
             }
         }
 
@@ -1838,7 +1834,7 @@ class ApplicationHook {
                     )
                 if (midnightSchedule.lastError != null) {
                     if (PersistentLaunchPolicy.isFrontLaunchDisabled(midnightSchedule.lastError)) {
-                        record(TAG, "已禁止系统调度前台拉起目标应用，每日0点任务降级为仅进程存活时等待")
+                        record(TAG, "自动拉起已关闭，每日0点任务仅在目标应用运行时生效")
                     }
                     // 持久调度不可用时仍须等到下一个零点，再执行跨日刷新，不能提前触发。
                     UnifiedScheduler.scheduleLongDelay(delayToMidnight, "每日0点任务") {
@@ -1883,7 +1879,7 @@ class ApplicationHook {
                 )
             if (customWakeSchedule.lastError != null) {
                 if (PersistentLaunchPolicy.isFrontLaunchDisabled(customWakeSchedule.lastError)) {
-                    record(TAG, "已禁止系统调度前台拉起目标应用，自定义唤醒任务降级为仅进程存活时等待[$timeToken]")
+                    record(TAG, "自动拉起已关闭，定时唤醒[$timeToken]仅在目标应用运行时生效")
                 }
                 // 进程内降级计时仍对齐用户配置的下次唤醒时间，不额外增加业务等待。
                 UnifiedScheduler.scheduleLongDelay(delay, "自定义唤醒任务") {
