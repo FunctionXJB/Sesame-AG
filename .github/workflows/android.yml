@@ -88,6 +88,10 @@ jobs:
             tag_valid="true"
             tag_version_code="${BASH_REMATCH[1]}"
             version_name="${BASH_REMATCH[2]}"
+            # Fork: tag 为 {commit数}-{版本号}-{hash4}，剥掉末尾 4 位十六进制提交摘要
+            if [[ "${version_name}" =~ ^(.+)-[0-9a-f]{4}$ ]]; then
+              version_name="${BASH_REMATCH[1]}"
+            fi
           fi
 
           configured_version_name="$(sed -n 's/^appVersion=//p' gradle.properties | head -n1 | tr -d '\r')"
