@@ -26,8 +26,9 @@ android {
         abi {
             isEnable = true
             reset()
-            include("armeabi-v7a", "arm64-v8a", "x86", "x86_64")
-            isUniversalApk = true
+            // Fork: 只产出 arm64-v8a
+            include("arm64-v8a")
+            isUniversalApk = false
         }
     }
     // 使用providers API来支持配置缓存
@@ -73,11 +74,7 @@ android {
         buildConfigField("String", "BUILD_DATE", "\"$buildDate\"")
         buildConfigField("String", "BUILD_TIME", "\"$buildTime\"")
         buildConfigField("String", "OFFICIAL_SIGNING_CERT_SHA256", "\"$officialSigningCertSha256\"")
-        if (isCIBuild) {
-            ndk {
-                abiFilters.addAll(listOf("armeabi-v7a", "arm64-v8a", "x86", "x86_64"))
-            }
-        }
+        // Fork: ABI 完全由 splits 控制，ndk.abiFilters 与 splits.abi 不能共存。
     }
 
     testOptions {
